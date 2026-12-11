@@ -655,6 +655,82 @@ function initAccordions(scope = document) {
   });
 }
 
+function initLazyVideos() {
+  const videos = document.querySelectorAll("video[data-src]");
+  if (!videos.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach(({ target: video, isIntersecting }) => {
+        if (!isIntersecting) return video.pause();
+        if (!video.src) video.src = video.dataset.src;
+        video.play().catch(() => {});
+      });
+    },
+    { rootMargin: "200px 0px" }
+  );
+
+  videos.forEach((video) => {
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.addEventListener("playing", () => video.parentElement.classList.add("is-loaded"), { once: true });
+    observer.observe(video);
+  });
+}
+
+function initLottie() {
+  const els = document.querySelectorAll("[data-lottie-src]");
+  if (!els.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  // Lotties outside tabs are always "active"; inside tabs, only the selected panel's is
+  const isActive = (el) => {
+    const panel = el.closest('[data-os-tabs="wrap"] .panel_os_wrap');
+    if (!panel) return true;
+    const link = document.querySelector(`[aria-controls="${panel.id}"]`);
+    return !!link && link.classList.contains("is-active");
+  };
+
+  // Pinned version from before
+  import("https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web/+esm").then(({ DotLottie }) => {
+    els.forEach((el) => {
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "display:block;width:100%;height:100%;";
+      el.appendChild(canvas);
+
+      const player = new DotLottie({
+        canvas,
+        src: el.dataset.lottieSrc,
+        autoplay: false,
+        loop: el.dataset.lottieLoop !== "false",
+        layout: { fit: "cover", align: [0.5, 0.5] },
+        renderConfig: { autoResize: true, freezeOnOffscreen: true },
+      });
+
+      player.addEventListener("load", () => {
+        el.parentElement.classList.add("is-loaded");
+        if (isActive(el)) player.play();
+      });
+
+      el._lottie = player;
+    });
+  });
+
+  // Tabs: restart the Lottie in the new panel, pause the rest
+  document.addEventListener("ostabs:change", (e) => {
+    e.target.querySelectorAll("[data-lottie-src]").forEach((el) => {
+      const player = el._lottie;
+      if (!player || !player.isLoaded) return;
+      if (e.detail.panel && e.detail.panel.contains(el)) {
+        player.stop(); // resets to frame 0
+        player.play();
+      } else {
+        player.pause();
+      }
+    });
+  });
+}
+
 function headingSplit() {
   const wraps = gsap.utils.toArray('[data-scroll="heading"]');
   if (!wraps.length) return;
@@ -943,7 +1019,8 @@ function hubspotForms() {
       const fields = [];
       component.querySelectorAll("input, select, textarea").forEach((field) => {
         const name = field.dataset.hsField || field.id;
-        if (!name || SKIP.test(field.name) || /^(submit|hidden|button)$/.test(field.type)) return;
+        if (!name || SKIP.test(field.name) || /^(submit|button)$/.test(field.type)) return;
+        if (field.type === "hidden" && !field.dataset.hsField) return;
         if ((field.type === "checkbox" || field.type === "radio") && !field.checked) return;
         const v = field.value.trim();
         if (v) fields.push({ objectTypeId: "0-1", name, value: v });
@@ -1230,6 +1307,8 @@ document.addEventListener("DOMContentLoaded", function () {
   navDropdown();
   linesDots();
   initAccordions();
+  initLazyVideos();
+  initLottie();
   headingSplit();
   fadeUp();
   fadeLeft();
